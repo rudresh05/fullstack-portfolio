@@ -8,7 +8,7 @@ import {
   Cpu,
   ExternalLink,
   GitFork,
-  Layers,
+  Search,
   Sparkles,
   X,
 } from "lucide-react";
@@ -17,6 +17,14 @@ import { subscribeProjects, type ManagedProject } from "@/lib/content-store";
 import { cn } from "@/lib/utils";
 
 const EXPO_OUT: [number, number, number, number] = [0.16, 1, 0.3, 1];
+const fallbackProjects: ManagedProject[] = [{
+  id: "syntra-public",
+  title: "Syntra",
+  description: "A DSA tracker and Chrome extension that syncs accepted LeetCode solutions to a selected GitHub branch.",
+  tech: ["Next.js", "TypeScript", "Supabase", "Chrome Extension"],
+  link: "https://github.com/rudresh05/syntra",
+  featured: true,
+}];
 
 const container = {
   hidden: { opacity: 0, y: 18 },
@@ -48,11 +56,9 @@ function getScreenshotUrl(url: string) {
 function ProjectCard({
   project,
   onOpen,
-  index,
 }: {
   project: ManagedProject;
   onOpen: (project: ManagedProject) => void;
-  index: number;
 }) {
   const [imgLoaded, setImgLoaded] = useState(false);
   const [imgError, setImgError] = useState(false);
@@ -70,7 +76,7 @@ function ProjectCard({
       whileHover={{ y: -5 }}
       transition={{ duration: 0.25, ease: EXPO_OUT }}
       onClick={() => onOpen(project)}
-      className="panel group flex h-full cursor-pointer flex-col overflow-hidden rounded-xl transition-all duration-300 hover:border-[var(--accent)] hover:shadow-lg"
+      className="panel group flex h-full cursor-pointer flex-col overflow-hidden rounded-sm transition-colors hover:border-[var(--accent)]"
     >
       {/* Sleek Minimalist Bento Visual Banner with Live UI Preview */}
       <div className="relative aspect-[16/10] w-full overflow-hidden border-b border-[var(--line)] bg-[color-mix(in_srgb,var(--panel-strong)_85%,transparent)]">
@@ -98,11 +104,6 @@ function ProjectCard({
         ) : (
           /* Sleek Minimalist Tech Graphic Fallback */
           <div className="relative flex h-full w-full items-center justify-between p-5">
-            <div className="absolute inset-0 bg-gradient-to-br from-[color-mix(in_srgb,var(--accent)_10%,transparent)] to-[color-mix(in_srgb,var(--gold)_8%,transparent)]" />
-            <div className="absolute inset-0 opacity-[0.06] bg-[radial-gradient(var(--text)_1px,transparent_1px)] [background-size:14px_14px]" />
-            <span className="pointer-events-none absolute right-4 bottom-1 select-none font-mono text-5xl font-black text-[var(--line)] opacity-50 sm:text-6xl">
-              0{index + 1}
-            </span>
             <div className="relative z-10 flex h-12 w-12 items-center justify-center rounded-xl border border-[var(--line)] bg-[var(--panel-strong)] shadow-sm transition-transform duration-300 group-hover:scale-105">
               <Icon className="h-6 w-6 text-[var(--accent)]" />
             </div>
@@ -127,8 +128,10 @@ function ProjectCard({
       {/* Card Content Body */}
       <div className="flex flex-1 flex-col p-5 sm:p-6">
         <div className="flex items-start justify-between gap-3">
-          <h3 className="text-xl font-black leading-snug text-[var(--text)] transition-colors group-hover:text-[var(--accent)]">
-            {project.title}
+          <h3 className="text-xl font-semibold leading-snug text-[var(--text)]">
+            <button type="button" onClick={event => { event.stopPropagation(); onOpen(project); }} className="rounded-sm text-left hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--accent-strong)]">
+              {project.title}
+            </button>
           </h3>
           <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--line)] bg-[var(--panel-strong)] text-[var(--muted)] transition-colors group-hover:border-[var(--accent)] group-hover:text-[var(--accent)]">
             <ArrowUpRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
@@ -154,7 +157,7 @@ function ProjectCard({
         )}
 
         {/* Card Footer: Action Links */}
-        <div className="mt-auto flex items-center justify-end gap-2.5 pt-5 border-t border-[var(--line)]">
+        <div className="mt-auto flex items-center justify-end gap-2.5 pt-5">
           {liveLink && (
             <a
               href={liveLink}
@@ -201,6 +204,14 @@ function ProjectModal({
   const liveLink =
     project.link && !project.link.includes("github.com") ? project.link : "";
 
+  useEffect(() => {
+    function dismiss(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", dismiss);
+    return () => window.removeEventListener("keydown", dismiss);
+  }, [onClose]);
+
   return (
     <motion.div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4 py-6 backdrop-blur-sm"
@@ -210,12 +221,15 @@ function ProjectModal({
       onClick={onClose}
     >
       <motion.article
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="selected-project-title"
         initial={{ opacity: 0, y: 16, scale: 0.97 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 12, scale: 0.97 }}
         transition={{ duration: 0.24, ease: EXPO_OUT }}
         onClick={(event) => event.stopPropagation()}
-        className="panel-strong w-full max-w-lg rounded-xl p-6 sm:p-7"
+        className="panel-strong max-h-[calc(100dvh-3rem)] w-full max-w-lg overflow-y-auto rounded-xl p-6 sm:p-7"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -230,12 +244,13 @@ function ProjectModal({
                 </span>
               )}
             </div>
-            <h3 className="mt-1 text-2xl font-black text-[var(--text)] sm:text-3xl">
+            <h3 id="selected-project-title" className="mt-1 text-2xl font-black text-[var(--text)] sm:text-3xl">
               {project.title}
             </h3>
           </div>
           <button
             type="button"
+            autoFocus
             onClick={onClose}
             aria-label="Close modal"
             className="rounded-lg border border-[var(--line)] p-1.5 text-[var(--text)] transition hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)]"
@@ -308,54 +323,62 @@ function ProjectModal({
 export default function ProjectGrid() {
   const [projects, setProjects] = useState<ManagedProject[]>([]);
   const [selectedProject, setSelectedProject] = useState<ManagedProject | null>(null);
+  const [query, setQuery] = useState("");
+  const [technology, setTechnology] = useState("");
 
   useEffect(() => {
     const unsubscribe = subscribeProjects(setProjects);
     return () => unsubscribe();
   }, []);
 
+  const available = projects.length ? projects : fallbackProjects;
+  const technologies = [...new Set(available.flatMap(project => project.tech || []))].sort();
+  const selectedTechnology = technologies.includes(technology) ? technology : "";
+  const keyword = query.trim().toLowerCase();
+  const visible = available.filter(project => {
+    return (!selectedTechnology || project.tech?.includes(selectedTechnology)) &&
+      (!keyword || [project.title, project.description, ...(project.tech || [])].some(value => value?.toLowerCase().includes(keyword)));
+  });
+
   return (
-    <section id="projects" className="relative mx-auto w-full max-w-[calc(100vw-2rem)] px-5 py-20 sm:px-6 sm:py-24">
+    <section id="projects" className="portfolio-section">
       <motion.div variants={container} initial="hidden" whileInView="show" viewport={{ once: true, amount: 0.1 }}>
         {/* Section Header: Aligned with Hero & Skills */}
-        <motion.div variants={itemVariant} className="mb-10 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <motion.div variants={itemVariant} className="mb-6 flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
           <div>
-            <p className="accent-text inline-flex items-center gap-2 text-xs font-black uppercase tracking-[0.24em]">
-              <Layers className="h-4 w-4" /> Selected Projects
-            </p>
-            <h2 className="text-balance mt-3 text-4xl font-black text-[var(--text)] sm:text-5xl">
-              Featured builds and practical experiments.
+            <h2 className="portfolio-heading">
+              Selected work
             </h2>
-            <p className="muted-text mt-3 max-w-2xl text-sm leading-7 sm:text-base">
-              A curated collection of web applications, productivity systems, and developer tools built with modern full-stack architectures.
-            </p>
           </div>
 
-          {projects.length > 0 && (
-            <div className="shrink-0">
-              <span className="inline-flex items-center gap-2 rounded-md border border-[var(--line)] bg-[var(--panel-strong)] px-3 py-2 text-xs font-bold text-[var(--muted)]">
-                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                {projects.length} Active Builds
-              </span>
-            </div>
-          )}
+          <div className="flex flex-wrap gap-2">
+            <label className="flex min-h-10 flex-1 items-center gap-2 rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 focus-within:border-[var(--accent-strong)] sm:min-w-60">
+              <Search className="h-4 w-4 shrink-0 text-[var(--muted)]" aria-hidden="true" />
+              <input aria-label="Search projects" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search projects" className="w-full min-w-0 bg-transparent text-sm outline-none" />
+            </label>
+            <select aria-label="Filter by technology" value={selectedTechnology} onChange={event => setTechnology(event.target.value)} className="min-h-10 max-w-full rounded-lg border border-[var(--line)] bg-[var(--panel-strong)] px-3 text-sm">
+              <option value="">All technologies</option>
+              {technologies.map(value => <option key={value} value={value}>{value}</option>)}
+            </select>
+          </div>
         </motion.div>
 
         {/* Minimalist Bento Cards Grid */}
-        {projects.length > 0 ? (
+        <p role="status" className="mb-3 text-sm text-[var(--muted)]">{visible.length} {visible.length === 1 ? "project" : "projects"}</p>
+        {visible.length > 0 ? (
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-            {projects.map((project, index) => (
+            {visible.map((project, index) => (
               <ProjectCard
                 key={project.id || `${project.title}-${index}`}
                 project={project}
-                index={index}
                 onOpen={setSelectedProject}
               />
             ))}
           </div>
         ) : (
           <div className="panel rounded-xl py-14 text-center text-sm text-[var(--muted)]">
-            <p>No projects available yet. Add some from your admin dashboard.</p>
+            <p>No projects match your filters.</p>
+            <button type="button" onClick={() => { setQuery(""); setTechnology(""); }} className="mt-2 rounded-sm px-2 py-1 font-semibold text-[var(--text)] underline underline-offset-4">Clear filters</button>
           </div>
         )}
       </motion.div>

@@ -1,10 +1,9 @@
 export const NAV_LINKS = [
   { label: "Home", href: "#home" },
-  { label: "About", href: "#home" },
+  { label: "About", href: "#about" },
   { label: "Projects", href: "#projects" },
   { label: "Skills", href: "#skills" },
   { label: "Experience", href: "#experience" },
-  { label: "Journal", href: "/journal" },
   { label: "Blog", href: "/blog" },
   { label: "Contact", href: "#contact" },
 ] as const;
@@ -12,7 +11,9 @@ export const NAV_LINKS = [
 export const SOCIAL_LINKS = [
   { label: "GitHub", href: "https://github.com/rudresh05", icon: "github" },
   { label: "LinkedIn", href: "https://www.linkedin.com/in/rudresh-patel-95a9b4284/", icon: "linkedin" },
-  { label: "Twitter", href: "#", icon: "twitter" },
+  { label: "X", href: "#", icon: "twitter" },
+  { label: "LeetCode", href: "#", icon: "leetcode" },
+  { label: "GeeksforGeeks", href: "https://www.geeksforgeeks.org/profile/coderxrudra", icon: "geeksforgeeks" },
 ] as const;
 
 export const PROJECTS = [] as const;
@@ -57,7 +58,17 @@ export const SKILL_GROUPS = {
   ],
 } as const;
 
+export const ONETUZA_EXPERIENCE = {
+  title: "SDE-1",
+  company: "OneTuza",
+  dateRange: "November 2025 – Present",
+  achievements: [
+    "Architected modular design patterns in React.js and TypeScript, improving API latency by 35%.",
+  ],
+};
+
 export const EXPERIENCES = [
+  ONETUZA_EXPERIENCE,
   {
     title: "Ethical Hacking Trainee",
     company: "Internshala",
@@ -98,6 +109,7 @@ export const EXPERIENCES = [
 
 export const CONTACT_INFO = {
   email: "rudreshpatel504@gmail.com",
+  phone: "+918417093402",
   message: "Open to internships, freelance collaboration, and high-impact product roles.",
 } as const;
 

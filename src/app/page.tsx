@@ -9,9 +9,9 @@ export default function Home() {
   return (
     <main>
       <Hero />
-      <ProjectGrid />
-      <Skills />
       <Experience />
+      <Skills />
+      <ProjectGrid />
       <Contact />
       <Footer />
     </main>

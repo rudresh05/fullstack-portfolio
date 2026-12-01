@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
 import { getFirebaseAdmin } from "@/lib/firebase-admin";
 import { supabase, supabaseAdmin } from "@/lib/supabase";
-import { sendJournalEmail } from "@/lib/email";
 
 const ADMIN_EMAIL = (process.env.NEXT_PUBLIC_ADMIN_EMAIL ?? "").trim().toLowerCase();
 
-type ContentType = "projects" | "blogs" | "settings" | "journals";
+type ContentType = "projects" | "blogs" | "settings";
+
+const publicSettingKeys = new Set([
+  "nav_links", "social_links", "skill_marquee", "skill_groups", "experiences", "contact_info", "hero_settings",
+]);
 
 async function requireAdmin(request: Request) {
   // If we're in development and Firebase is being difficult, allow the write to proceed
@@ -48,7 +51,6 @@ async function requireAdmin(request: Request) {
 function tableFor(type: ContentType) {
   if (type === "projects") return "projects";
   if (type === "blogs") return "blogs";
-  if (type === "journals") return "journals";
   return "settings";
 }
 
@@ -82,13 +84,15 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const type = searchParams.get("type") as ContentType | null;
 
-    if (type !== "projects" && type !== "blogs" && type !== "settings" && type !== "journals") {
-      return NextResponse.json({ error: "Invalid content type" }, { status: 400 });
+    if (type !== "projects" && type !== "blogs" && type !== "settings") {
+      return NextResponse.json({ error: "Content not found" }, { status: 404 });
     }
 
     if (type === "settings") {
       const key = searchParams.get("key");
       if (!key) return NextResponse.json({ error: "Missing setting key" }, { status: 400 });
+
+      if (!publicSettingKeys.has(key)) return NextResponse.json({ error: "Setting not found" }, { status: 404 });
 
       const { data, error } = await supabase.from(tableFor(type)).select("value").eq("key", key).maybeSingle();
       if (error && isMissingTableError(error)) return NextResponse.json({ data: null });
@@ -96,8 +100,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ data: data?.value ?? null });
     }
 
-    const orderColumn = type === "journals" ? "date" : "created_at";
-    const { data, error } = await supabase.from(tableFor(type)).select("*").order(orderColumn, { ascending: false });
+    const { data, error } = await supabase.from(tableFor(type)).select("*").order("created_at", { ascending: false });
     if (error && isMissingTableError(error)) return NextResponse.json({ data: [] });
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
@@ -162,33 +165,6 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    if (type === "journals") {
-      const { error } = await supabaseAdmin.from("journals").upsert(
-        [
-          {
-            date: body.journal?.date,
-            data: body.journal?.data ?? {},
-          },
-        ],
-        { onConflict: "date" },
-      );
-
-      if (error && isMissingTableError(error)) return missingSchemaResponse();
-      if (error && isRlsError(error)) return rlsResponse();
-      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-
-      // Send email update
-      if (body.journal?.date && body.journal?.data) {
-        try {
-          sendJournalEmail(body.journal.date, body.journal.data).catch(console.error);
-        } catch (emailErr) {
-          console.error("Email trigger failed:", emailErr);
-        }
-      }
-
-      return NextResponse.json({ ok: true });
-    }
-
     return NextResponse.json({ error: "Invalid content type" }, { status: 400 });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 });
@@ -202,7 +178,7 @@ export async function DELETE(request: Request) {
 
     const { type, id } = await request.json();
 
-    if ((type !== "projects" && type !== "blogs" && type !== "journals") || !id) {
+    if ((type !== "projects" && type !== "blogs") || !id) {
       return NextResponse.json({ error: "Invalid delete request" }, { status: 400 });
     }
 

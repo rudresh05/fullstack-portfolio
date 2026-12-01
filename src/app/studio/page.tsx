@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -17,48 +17,19 @@ import {
   subscribeProjects,
   type ManagedBlog,
   type ManagedProject,
-  type ForHerContent,
 } from "@/lib/content-store";
+import { isPublicProfileUrl } from "@/lib/portfolio-navigation";
+import GeneralWorkspace from "@/components/studio/GeneralWorkspace";
+import ResumeWorkspace, { type StudioExperience, type StudioSkill, type StudioSkillGroup } from "@/components/studio/ResumeWorkspace";
 import { useAuth } from "@/components/providers/auth-provider";
 import { CONTACT_INFO, EXPERIENCES, HERO_SETTINGS, NAV_LINKS, SKILL_GROUPS, SKILL_MARQUEE, SOCIAL_LINKS } from "@/constants";
 import { 
-  Plus, Trash2, Heart, Image as ImageIcon, History, Quote, Mail, 
-  Save, Clock, BookOpen, Camera, Sparkles, LayoutGrid, User, 
+  Plus, Trash2, Image as ImageIcon,
+  Save, Clock, BookOpen, Camera, Search, Sparkles, LayoutDashboard, LayoutGrid, User, ArrowUpRight,
   FileText, Briefcase, Settings2, Menu, X, ChevronRight, LogOut, Home, Globe
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AnimatePresence, motion } from "framer-motion";
-
-const FOR_HER_DEFAULT: ForHerContent = {
-  herName: "Her Name",
-  tagline: "This page exists because of you",
-  storyHeading: "Every chapter begins with you",
-  storyBody: "Some stories don't have a single beginning. They unfold slowly, in moments you only recognise as important later. These are ours.",
-  timeline: [
-    { date: "Month DD, YYYY", title: "The day we met", desc: "I didn't know it then, but that was the day everything changed." },
-    { date: "Month DD, YYYY", title: "The first time I knew", desc: "One moment — you know the one — where it all became absolutely clear." },
-    { date: "Today", title: "Still here", desc: "Still choosing you. Still the best decision I ever made." }
-  ],
-  moments: [
-    { title: "The beginning", text: "Write something beautiful about this moment.", img: "https://picsum.photos/seed/love1/600/840", caption: "The first chapter", date: "Month, YYYY" },
-    { title: "That moment", text: "One specific moment where everything clicked.", img: "https://picsum.photos/seed/love2/600/840", caption: "When I knew", date: "Month, YYYY" },
-    { title: "Just us", text: "A quiet evening, a laugh that turned into more.", img: "https://picsum.photos/seed/love3/600/840", caption: "Just us", date: "Month, YYYY" },
-    { title: "Adventure", text: "Every place feels different with you.", img: "https://picsum.photos/seed/love4/600/840", caption: "Adventure", date: "Month, YYYY" },
-    { title: "Always", text: "Here's to everything still ahead.", img: "https://picsum.photos/seed/love5/600/840", caption: "Us, always", date: "Month, YYYY" },
-  ],
-  letterDate: "June 2025",
-  letterBody: [
-    "There are people who come into your life and rearrange everything — quietly, without asking permission. You're that person for me.",
-    "I don't always have the right words. I probably never will. But I know this: everything feels different with you around. Better. Lighter. More worth it.",
-    "So this page is just me saying — in the only way I know how — that I see you. All of you. And I'm grateful, every single day."
-  ],
-  signature: "Your Name",
-  quotes: [
-    "In all the world, there is no heart for me like yours.",
-    "Every moment with you is a favorite memory."
-  ],
-  portraitUrl: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?q=80&w=1288&auto=format&fit=crop"
-};
 
 type ProjectForm = {
   title: string;
@@ -83,12 +54,197 @@ type StudioErrors = {
   settings: string[];
 };
 
-type SkillFormGroup = {
-  group: string;
-  skills: { name: string; level?: string; years?: string }[];
-};
+type SectionId = "overview" | "general" | "resume" | "projects" | "blogs";
+type ContentSection = "projects" | "blogs";
 
-type SectionId = "general" | "resume" | "projects" | "blogs" | "sanctuary";
+const primaryAction = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[#b9ccff] px-4 text-sm font-semibold text-[#16203b] transition-colors hover:bg-[#d3dfff] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#b9ccff] disabled:cursor-wait disabled:opacity-50";
+const secondaryAction = "inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-[var(--line)] px-3 text-xs font-semibold text-[var(--text)] transition-colors hover:border-[#7087b6] hover:bg-white/5 disabled:opacity-50";
+
+const studioSections = [
+  { id: "overview", label: "Overview", icon: LayoutDashboard, description: "Manage the content on your public portfolio." },
+  { id: "general", label: "General settings", icon: Settings2, description: "Manage navigation, your portrait, and contact details." },
+  { id: "resume", label: "Experience & skills", icon: Briefcase, description: "Edit your experience timeline and technical skills." },
+  { id: "projects", label: "Projects", icon: LayoutGrid, description: "Preview a new project or manage published work." },
+  { id: "blogs", label: "Articles", icon: FileText, description: "Preview a draft or manage published articles." },
+] as const;
+
+function StudioOverview({ projects, articles, loaded, pending, onNavigate, onCreate }: {
+  projects: ManagedProject[];
+  articles: ManagedBlog[];
+  loaded: boolean;
+  pending: number;
+  onNavigate: (section: SectionId) => void;
+  onCreate: (section: ContentSection) => void;
+}) {
+  const cards = [
+    { label: "Projects", count: projects.length, action: "Manage projects", section: "projects", icon: LayoutGrid },
+    { label: "Articles", count: articles.length, action: "Manage articles", section: "blogs", icon: FileText },
+    { label: "Settings", count: pending ? "Unsaved changes" : loaded ? "Up to date" : "Loading", action: "Open settings", section: "general", icon: Settings2 },
+  ] as const;
+
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-3 sm:grid-cols-3">
+        {cards.map(({ label, count, action, section, icon: Icon }) => (
+          <section key={label} aria-label={label} className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 sm:p-5">
+            <div className="flex items-center justify-between gap-2 text-sm text-[var(--muted)]">{label}<Icon className="size-4 shrink-0" aria-hidden="true" /></div>
+            <p className="mt-3 text-xl font-semibold tracking-tight tabular-nums sm:text-2xl">{count}</p>
+            <button type="button" onClick={() => onNavigate(section)} className="portfolio-link mt-4 text-xs font-medium text-[var(--muted)]">{action}<ArrowUpRight className="size-3.5" aria-hidden="true" /></button>
+          </section>
+        ))}
+      </div>
+
+      <section aria-labelledby="studio-quick-actions" className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 sm:p-5">
+        <h2 id="studio-quick-actions" className="text-sm font-semibold">Quick actions</h2>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" onClick={() => onCreate("projects")} className={primaryAction}><Plus className="size-4" aria-hidden="true" /> Add project</button>
+          <button type="button" onClick={() => onCreate("blogs")} className={secondaryAction}><Plus className="size-4" aria-hidden="true" /> Draft article</button>
+          <Link href="/" target="_blank" rel="noreferrer" className="btn-secondary inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold">View portfolio <ArrowUpRight className="size-4" aria-hidden="true" /></Link>
+        </div>
+      </section>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section aria-labelledby="studio-overview-projects" className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 sm:p-5">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <h2 id="studio-overview-projects" className="text-sm font-semibold">Projects</h2>
+            <button type="button" onClick={() => onNavigate("projects")} className="portfolio-link muted-text text-xs">View all <ArrowUpRight className="size-3" aria-hidden="true" /></button>
+          </div>
+          {projects.length ? <ul className="divide-y divide-[var(--line)]">{projects.slice(0, 4).map(project => <li key={project.id} className="flex items-center justify-between gap-2 py-2.5 text-sm"><span className="min-w-0 break-words">{project.title}</span>{project.featured && <span className="muted-text shrink-0 text-xs">Featured</span>}</li>)}</ul> :
+            <p className="muted-text text-sm">No projects published yet.</p>}
+        </section>
+        <section aria-labelledby="studio-overview-articles" className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 sm:p-5">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <h2 id="studio-overview-articles" className="text-sm font-semibold">Articles</h2>
+            <button type="button" onClick={() => onNavigate("blogs")} className="portfolio-link muted-text text-xs">View all <ArrowUpRight className="size-3" aria-hidden="true" /></button>
+          </div>
+          {articles.length ? <ul className="divide-y divide-[var(--line)]">{articles.slice(0, 4).map(article => <li key={article.id} className="flex items-center justify-between gap-2 py-2.5 text-sm"><span className="min-w-0 break-words">{article.title}</span>{article.date && <span className="muted-text shrink-0 text-xs">{article.date}</span>}</li>)}</ul> :
+            <p className="muted-text text-sm">No articles published yet.</p>}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+type LibraryItem = { id: string; title: string; summary?: string; metadata?: string; href?: string };
+
+function StudioLibrary({ collection, items, busy, loaded, onRemove }: {
+  collection: ContentSection;
+  items: LibraryItem[];
+  busy: boolean;
+  loaded: boolean;
+  onRemove: (id: string) => Promise<boolean>;
+}) {
+  const [search, setSearch] = useState("");
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const query = search.trim().toLowerCase();
+  const visible = items.filter(item => [item.title, item.summary, item.metadata].some(value => value?.toLowerCase().includes(query)));
+  const isProjects = collection === "projects";
+  const Icon = isProjects ? LayoutGrid : FileText;
+  const label = isProjects ? "Published projects" : "Published articles";
+
+  return (
+    <section aria-label={label} className="overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--panel)]">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] px-4 py-4 sm:px-6">
+        <h2 className="flex items-center gap-2 text-sm font-semibold">{label} {loaded && <span className="rounded-full bg-[#23314c] px-2 py-0.5 text-xs tabular-nums text-[#c8d7ff]">{items.length}</span>}</h2>
+        <label className="flex w-full items-center gap-2 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 focus-within:border-[#b9ccff] sm:w-64">
+          <Search className="size-4 shrink-0 text-[var(--muted)]" aria-hidden="true" />
+          <input type="search" aria-label={"Search " + label.toLowerCase()} value={search} onChange={event => { setSearch(event.target.value); setConfirm(null); }} placeholder={isProjects ? "Search projects" : "Search articles"} className="h-9 min-w-0 w-full bg-transparent text-sm outline-none" />
+        </label>
+      </div>
+      {!loaded ? <p role="status" className="muted-text p-6 text-sm">Loading {label.toLowerCase()}...</p> : visible.length ? (
+        <>
+        <div aria-hidden="true" className="hidden grid-cols-[minmax(0,1fr)_10rem_7rem] gap-4 border-b border-[var(--line)] bg-[var(--bg-soft)] px-6 py-3 text-xs font-medium text-[var(--muted)] sm:grid">
+          <span>{isProjects ? "Project" : "Article"}</span><span>{isProjects ? "Placement" : "Date"}</span><span className="text-right">Actions</span>
+        </div>
+        <ul className="divide-y divide-[var(--line)]">
+          {visible.map(item => (
+            <li key={item.id} className="px-4 py-4 sm:px-6">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 sm:grid-cols-[minmax(0,1fr)_10rem_7rem] sm:gap-4">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="hidden size-9 shrink-0 place-items-center rounded-lg border border-[var(--line)] bg-[var(--bg-soft)] text-[#b9ccff] sm:grid"><Icon className="size-4" aria-hidden="true" /></span>
+                  <div className="min-w-0">
+                    <p className="break-words text-sm font-semibold">{item.title}</p>
+                    {item.summary && <p className="muted-text mt-0.5 line-clamp-1 text-xs">{item.summary}</p>}
+                    {item.metadata && <p className="muted-text mt-1 text-xs sm:hidden">{item.metadata}</p>}
+                  </div>
+                </div>
+                <span className="muted-text hidden text-xs sm:block">{item.metadata || "Unspecified"}</span>
+                <div className="flex items-center justify-end gap-1">
+                  {item.href && <a href={item.href} target="_blank" rel="noreferrer" aria-label={"Open " + item.title} title="Open published item" className="rounded-lg p-2 text-[var(--muted)] hover:bg-white/10 hover:text-white"><ArrowUpRight className="size-4" aria-hidden="true" /></a>}
+                  <button type="button" disabled={busy} onClick={() => setConfirm(confirm === item.id ? null : item.id)} aria-label={"Delete " + item.title} aria-expanded={confirm === item.id} className="rounded-lg p-2 text-[var(--muted)] hover:bg-white/10 hover:text-red-300 disabled:opacity-50"><Trash2 className="size-4" aria-hidden="true" /></button>
+                </div>
+              </div>
+              {confirm === item.id && (
+                <div className="mt-2 rounded-lg border border-red-300/25 p-3">
+                  <p className="text-xs text-red-200">Remove this item from the public portfolio?</p>
+                  <div className="mt-2 flex gap-3 text-xs font-semibold">
+                    <button type="button" disabled={busy} onClick={async () => { if (await onRemove(item.id)) setConfirm(null); }} className="text-red-300 hover:underline">Delete</button>
+                    <button type="button" disabled={busy} onClick={() => setConfirm(null)} className="text-[var(--muted)] hover:underline">Cancel</button>
+                  </div>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+        {query && <p role="status" className="muted-text border-t border-[var(--line)] px-4 py-3 text-xs sm:px-6">{visible.length} of {items.length} shown</p>}
+        </>
+      ) : <p role="status" className="muted-text p-6 text-sm">{query ? "No items match your search." : "Nothing published yet."}</p>}
+    </section>
+  );
+}
+
+function StudioEditor({ title, description, busy, onClose, children }: {
+  title: string;
+  description: string;
+  busy: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    element.showModal();
+    element.querySelector("input")?.focus();
+    return () => element.close();
+  }, []);
+
+  return (
+    <dialog ref={dialog} aria-labelledby="studio-editor-title" aria-describedby="studio-editor-description" onCancel={event => {
+      event.preventDefault();
+      if (!busy) onClose();
+    }} className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-full max-w-[40rem] overflow-y-auto border-l border-[var(--line)] bg-[var(--panel-strong)] p-0 text-[var(--text)] shadow-2xl backdrop:bg-black/65">
+      <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-[var(--line)] bg-[var(--panel-strong)] p-5 sm:px-7">
+        <div>
+          <h2 id="studio-editor-title" className="text-xl font-semibold tracking-tight">{title}</h2>
+          <p id="studio-editor-description" className="muted-text mt-1 text-sm">{description}</p>
+        </div>
+        <button type="button" disabled={busy} onClick={onClose} aria-label="Close editor" className="rounded-lg p-2 text-[var(--muted)] hover:bg-white/10 hover:text-white disabled:opacity-50"><X className="size-5" aria-hidden="true" /></button>
+      </header>
+      {children}
+    </dialog>
+  );
+}
+
+function DraftPreview({ title, description, details, content }: {
+  title: string;
+  description: string;
+  details: string[];
+  content?: string;
+}) {
+  return (
+    <details className="rounded-xl border border-[var(--line)] bg-[var(--panel)] px-4">
+      <summary className="cursor-pointer py-3 text-sm font-semibold">Preview draft</summary>
+      <div className="space-y-2 border-t border-[var(--line)] py-4">
+        <h4 className="text-xl font-semibold">{title.trim() || "Untitled draft"}</h4>
+        {details.length > 0 && <p className="muted-text text-xs">{details.join(" / ")}</p>}
+        <p className="muted-text whitespace-pre-wrap break-words text-sm">{description.trim() || "Add a description to preview it here."}</p>
+        {content?.trim() && <p className="max-h-48 overflow-auto whitespace-pre-wrap break-words border-t border-[var(--line)] pt-3 text-sm leading-relaxed">{content}</p>}
+      </div>
+    </details>
+  );
+}
 
 function ImagePicker({
   label,
@@ -174,14 +330,14 @@ const emptyErrors: StudioErrors = {
   settings: [],
 };
 
-const defaultSkillGroups = (): SkillFormGroup[] =>
+const defaultSkillGroups = (): StudioSkillGroup[] =>
   Object.entries(SKILL_GROUPS).map(([group, skills]) => ({
     group,
     skills: skills.map((skill) => ({ ...skill })),
   }));
 
-const toSkillGroupForm = (value: unknown): SkillFormGroup[] => {
-  if (Array.isArray(value)) return value as SkillFormGroup[];
+const toSkillGroupForm = (value: unknown): StudioSkillGroup[] => {
+  if (Array.isArray(value)) return value as StudioSkillGroup[];
   if (!value || typeof value !== "object") return defaultSkillGroups();
 
   return Object.entries(value as Record<string, { name: string; level?: string; years?: string }[]>).map(([group, skills]) => ({
@@ -190,7 +346,7 @@ const toSkillGroupForm = (value: unknown): SkillFormGroup[] => {
   }));
 };
 
-const toSkillGroupSetting = (groups: SkillFormGroup[]) =>
+const toSkillGroupSetting = (groups: StudioSkillGroup[]) =>
   Object.fromEntries(
     groups
       .map((group) => [
@@ -211,30 +367,33 @@ export default function StudioPage() {
   const { user, loading, isAdmin, configured, logout } = useAuth();
   
   // Dashboard State
-  const [activeSection, setActiveSection] = useState<SectionId>("general");
+  const [activeSection, setActiveSection] = useState<SectionId>("overview");
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [editor, setEditor] = useState<ContentSection | null>(null);
 
   // Content State
   const [projects, setProjects] = useState<ManagedProject[]>([]);
   const [blogs, setBlogs] = useState<ManagedBlog[]>([]);
+  const [projectsLoaded, setProjectsLoaded] = useState(false);
+  const [blogsLoaded, setBlogsLoaded] = useState(false);
   const [projectForm, setProjectForm] = useState<ProjectForm>(projectInitial);
   const [blogForm, setBlogForm] = useState<BlogForm>(blogInitial);
   const [formErrors, setFormErrors] = useState<StudioErrors>(emptyErrors);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [savedSettings, setSavedSettings] = useState<Record<string, string> | null>(null);
   
   // Settings State
   const [navLinks, setNavLinks] = useState<{ label: string; href: string }[]>(() => NAV_LINKS.map((link) => ({ ...link })));
   const [socialLinks, setSocialLinks] = useState<{ label: string; href: string; icon?: string }[]>(() => SOCIAL_LINKS.map((link) => ({ ...link })));
-  const [skillMarquee, setSkillMarquee] = useState<{ name: string; level?: string; years?: string }[]>(() => SKILL_MARQUEE.map((skill) => ({ ...skill })));
-  const [skillGroups, setSkillGroups] = useState<SkillFormGroup[]>(defaultSkillGroups);
-  const [experiences, setExperiences] = useState<{ title: string; company: string; dateRange: string; achievements: string[] }[]>(() =>
+  const [skillMarquee, setSkillMarquee] = useState<StudioSkill[]>(() => SKILL_MARQUEE.map((skill) => ({ ...skill })));
+  const [skillGroups, setSkillGroups] = useState<StudioSkillGroup[]>(defaultSkillGroups);
+  const [experiences, setExperiences] = useState<StudioExperience[]>(() =>
     EXPERIENCES.map((experience) => ({ ...experience, achievements: [...experience.achievements] })),
   );
   const [contactInfo, setContactInfo] = useState<{ email?: string; message?: string }>({ ...CONTACT_INFO });
   const [heroSettings, setHeroSettings] = useState<{ imageUrl?: string }>({ ...HERO_SETTINGS });
-  const [forHerContent, setForHerContent] = useState<ForHerContent>(FOR_HER_DEFAULT);
 
   useEffect(() => {
     if (!loading && (!user || !isAdmin)) {
@@ -243,32 +402,110 @@ export default function StudioPage() {
   }, [isAdmin, loading, router, user]);
 
   useEffect(() => {
-    const unsubProjects = subscribeProjects(setProjects);
-    const unsubBlogs = subscribeBlogs(setBlogs);
-    
-    // load site settings
-    fetchSetting("nav_links", NAV_LINKS.map((link) => ({ ...link }))).then((v) => setNavLinks(v ?? []));
-    fetchSetting("social_links", SOCIAL_LINKS.map((link) => ({ ...link }))).then((v) => setSocialLinks(v ?? []));
-    fetchSetting("skill_marquee", SKILL_MARQUEE.map((skill) => ({ ...skill }))).then((v) => setSkillMarquee(v ?? []));
-    fetchSetting("skill_groups", SKILL_GROUPS).then((v) => setSkillGroups(toSkillGroupForm(v)));
-    fetchSetting("experiences", EXPERIENCES.map((experience) => ({ ...experience, achievements: [...experience.achievements] }))).then((v) => setExperiences(v ?? []));
-    fetchSetting("contact_info", { ...CONTACT_INFO }).then((v) => setContactInfo(v ?? {}));
-    fetchSetting("hero_settings", { ...HERO_SETTINGS }).then((v) => setHeroSettings(v ?? {}));
-    fetchSetting<ForHerContent>("for_her_content", FOR_HER_DEFAULT).then((v) => setForHerContent(v ?? FOR_HER_DEFAULT));
-    
+    if (!isAdmin) return;
+    let active = true;
+    const unsubProjects = subscribeProjects(items => {
+      if (!active) return;
+      setProjects(items);
+      setProjectsLoaded(true);
+    });
+    const unsubBlogs = subscribeBlogs(items => {
+      if (!active) return;
+      setBlogs(items);
+      setBlogsLoaded(true);
+    });
+    void Promise.all([
+      fetchSetting("nav_links", NAV_LINKS.map(link => ({ ...link }))),
+      fetchSetting("social_links", SOCIAL_LINKS.map(link => ({ ...link }))),
+      fetchSetting("skill_marquee", SKILL_MARQUEE.map(skill => ({ ...skill }))),
+      fetchSetting("skill_groups", SKILL_GROUPS),
+      fetchSetting("experiences", EXPERIENCES.map(experience => ({ ...experience, achievements: [...experience.achievements] }))),
+      fetchSetting("contact_info", { ...CONTACT_INFO }),
+      fetchSetting("hero_settings", { ...HERO_SETTINGS }),
+    ]).then(([nav, social, marquee, groups, roles, contact, hero]) => {
+      if (!active) return;
+      const skillForms = toSkillGroupForm(groups);
+      setNavLinks(nav ?? []);
+      setSocialLinks(social ?? []);
+      setSkillMarquee(marquee ?? []);
+      setSkillGroups(skillForms);
+      setExperiences(roles ?? []);
+      setContactInfo(contact ?? {});
+      setHeroSettings(hero ?? {});
+      const values = {
+        nav_links: nav ?? [], social_links: social ?? [], skill_marquee: marquee ?? [],
+        skill_groups: toSkillGroupSetting(skillForms), experiences: roles ?? [],
+        contact_info: contact ?? {}, hero_settings: hero ?? {},
+      };
+      setSavedSettings({
+        ...Object.fromEntries(Object.entries(values).map(([key, value]) => [key, JSON.stringify(value)])),
+        skill_groups_draft: JSON.stringify(skillForms),
+      });
+    }).catch(() => {
+      if (active) setError("Could not load portfolio settings. Reload Studio to try again.");
+    });
+
     return () => {
+      active = false;
       unsubProjects();
       unsubBlogs();
     };
-  }, []);
+  }, [isAdmin]);
 
   useEffect(() => {
     if (!configured || !isAdmin) return;
     seedFirestoreDefaults().catch(() => {});
   }, [configured, isAdmin]);
 
+  const settingValues = {
+    nav_links: navLinks, social_links: socialLinks, skill_marquee: skillMarquee,
+    skill_groups: toSkillGroupSetting(skillGroups), experiences,
+    contact_info: contactInfo, hero_settings: heroSettings,
+  };
+  const skillGroupsDraft = JSON.stringify(skillGroups);
+  const changedSettings = savedSettings ? Object.entries(settingValues).filter(([key, value]) => (
+    key === "skill_groups" ? savedSettings.skill_groups_draft !== skillGroupsDraft : savedSettings[key] !== JSON.stringify(value)
+  )) : [];
+  const isSettingsSection = activeSection === "general" || activeSection === "resume";
+  const hasUnsavedChanges = changedSettings.length > 0 ||
+    JSON.stringify(projectForm) !== JSON.stringify(projectInitial) ||
+    JSON.stringify(blogForm) !== JSON.stringify(blogInitial);
+
+  useEffect(() => {
+    if (!hasUnsavedChanges) return;
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasUnsavedChanges]);
+
+  const saveChanges = async () => {
+    if (busy || !changedSettings.length || !validateSettings()) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      for (const [key, value] of changedSettings) {
+        await saveSetting(key, value);
+        setSavedSettings(previous => ({
+          ...previous,
+          [key]: JSON.stringify(value),
+          ...(key === "skill_groups" ? { skill_groups_draft: skillGroupsDraft } : {}),
+        }));
+      }
+      setNotice("Settings saved.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save settings. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const onAddProject = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy) return;
     const projectErrors: StudioErrors["project"] = {};
     const payload = {
       title: projectForm.title.trim(),
@@ -291,6 +528,7 @@ export default function StudioPage() {
       setNotice("");
       await addProject(payload);
       setProjectForm(projectInitial);
+      setEditor(null);
       setNotice("Project added successfully.");
     } catch (error) {
       setError(error instanceof Error ? error.message : "Unable to add project right now.");
@@ -301,6 +539,7 @@ export default function StudioPage() {
 
   const onAddBlog = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy) return;
     const blogErrors: StudioErrors["blog"] = {};
     const payload = {
       slug: slugify(blogForm.title),
@@ -326,6 +565,7 @@ export default function StudioPage() {
       setNotice("");
       await addBlog(payload);
       setBlogForm(blogInitial);
+      setEditor(null);
       setNotice("Blog added successfully.");
     } catch (error) {
       setError(error instanceof Error ? error.message : "Unable to add blog right now.");
@@ -335,28 +575,34 @@ export default function StudioPage() {
   };
 
   const onRemoveProject = async (id: string) => {
+    if (busy) return false;
     try {
       setBusy(true);
       setError("");
       setNotice("");
       await removeProject(id);
       setNotice("Project deleted.");
+      return true;
     } catch (error) {
       setError(error instanceof Error ? error.message : "Unable to delete project right now.");
+      return false;
     } finally {
       setBusy(false);
     }
   };
 
   const onRemoveBlog = async (id: string) => {
+    if (busy) return false;
     try {
       setBusy(true);
       setError("");
       setNotice("");
       await removeBlog(id);
       setNotice("Blog deleted.");
+      return true;
     } catch (error) {
       setError(error instanceof Error ? error.message : "Unable to delete blog right now.");
+      return false;
     } finally {
       setBusy(false);
     }
@@ -364,9 +610,28 @@ export default function StudioPage() {
 
   const validateSettings = () => {
     const settingsErrors: string[] = [];
-    navLinks.forEach((link, index) => {
-      if (!link.label.trim()) settingsErrors.push(`Navigation link ${index + 1} needs a label.`);
-    });
+    const changedKeys = new Set(changedSettings.map(([key]) => key));
+    if (changedKeys.has("nav_links") && navLinks.some(link => !link.label.trim())) {
+      settingsErrors.push("Each navigation link needs a label.");
+    }
+    if (changedKeys.has("social_links") && socialLinks.some(link => !link.label.trim() || (link.href !== "#" && !isPublicProfileUrl(link.href)))) {
+      settingsErrors.push("Give each social profile a label and a valid HTTP or HTTPS URL.");
+    }
+    if (changedKeys.has("skill_marquee") && skillMarquee.some(skill => !skill.name.trim())) {
+      settingsErrors.push("Name each featured skill before saving.");
+    }
+    if (changedKeys.has("skill_groups")) {
+      const names = skillGroups.map(group => group.group.trim().toLowerCase());
+      if (names.includes("") || new Set(names).size !== names.length) {
+        settingsErrors.push("Give each skill list a unique name.");
+      }
+      if (skillGroups.some(group => group.skills.some(skill => !skill.name.trim()))) {
+        settingsErrors.push("Name each skill before saving.");
+      }
+    }
+    if (changedKeys.has("experiences") && experiences.some(role => !role.title.trim())) {
+      settingsErrors.push("Give each experience entry a role title.");
+    }
     setFormErrors((current) => ({ ...current, settings: settingsErrors }));
     return settingsErrors.length === 0;
   };
@@ -379,16 +644,30 @@ export default function StudioPage() {
     );
   }
 
-  const navItems = [
-    { id: "general", label: "General Settings", icon: Settings2 },
-    { id: "resume", label: "Resume & Skills", icon: Briefcase },
-    { id: "projects", label: "Projects", icon: LayoutGrid },
-    { id: "blogs", label: "Blogs", icon: FileText },
-    { id: "sanctuary", label: "Private Sanctuary", icon: Heart },
-  ] as const;
+  const section = studioSections.find(item => item.id === activeSection)!;
+  function navigate(next: SectionId) {
+    setActiveSection(next);
+    setIsSidebarOpen(false);
+    window.scrollTo(0, 0);
+  }
+
+  function openEditor(next: ContentSection) {
+    navigate(next);
+    setError("");
+    setNotice("");
+    setEditor(next);
+  }
+
+  const isContentSection = activeSection === "projects" || activeSection === "blogs";
 
   return (
-    <div className="flex min-h-screen bg-[var(--bg)]">
+    <div className="flex min-h-dvh bg-[var(--bg)] text-[var(--text)] [--bg:#10141c] [--bg-soft:#171e2a] [--line:#2a3548] [--muted:#aebbd0] [--panel:#161d29] [--panel-strong:#1b2331] [--text:#edf3ff]" onKeyDown={event => {
+      if (event.key === "Escape") setIsSidebarOpen(false);
+      if (isSettingsSection && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        void saveChanges();
+      }
+    }}>
       {/* Sidebar Mobile Overlay */}
       <AnimatePresence>
         {isSidebarOpen && (
@@ -401,30 +680,29 @@ export default function StudioPage() {
 
       {/* Sidebar */}
       <aside className={cn(
-        "fixed inset-y-0 left-0 z-[70] w-64 transform border-r border-[var(--line)] bg-[var(--panel-strong)] transition-transform duration-300 ease-in-out md:static md:translate-x-0",
-        isSidebarOpen ? "translate-x-0" : "-translate-x-full"
+        "fixed inset-y-0 left-0 z-[70] w-64 transform border-r border-[var(--line)] bg-[var(--panel-strong)] transition-transform duration-300 ease-in-out md:sticky md:top-0 md:h-dvh md:shrink-0 md:translate-x-0 md:visible",
+        isSidebarOpen ? "visible translate-x-0" : "invisible -translate-x-full"
       )}>
         <div className="flex h-full flex-col">
-          <div className="flex h-16 items-center border-b border-[var(--line)] px-6">
-            <span className="flex h-8 w-8 items-center justify-center rounded-md text-xs font-black btn-primary mr-3">RP</span>
-            <span className="text-sm font-black tracking-tight text-[var(--text)]">STUDIO PANEL</span>
+          <div className="flex h-[68px] items-center gap-3 border-b border-[var(--line)] px-5">
+            <span aria-hidden="true" className="grid size-9 place-items-center rounded-xl border border-[#5773b1] bg-[#243558] text-xs font-bold text-[#dbe5ff]">RP</span>
+            <div><p className="text-sm font-semibold">Portfolio Studio</p><p className="muted-text text-[11px]">Content management</p></div>
           </div>
 
-          <nav className="flex-1 space-y-1 p-4">
-            {navItems.map((item) => {
+          <nav id="studio-sections" aria-label="Studio sections" className="flex-1 space-y-1 p-4">
+            {studioSections.map((item) => {
               const Icon = item.icon;
               return (
                 <button
                   key={item.id}
-                  onClick={() => {
-                    setActiveSection(item.id);
-                    setIsSidebarOpen(false);
-                  }}
+                  type="button"
+                  aria-current={activeSection === item.id ? "page" : undefined}
+                  onClick={() => navigate(item.id)}
                   className={cn(
-                    "flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-bold transition-all",
+                    "flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors",
                     activeSection === item.id 
-                      ? "bg-[var(--accent)] text-[#07110f] shadow-lg shadow-emerald-500/10" 
-                      : "text-[var(--text)] opacity-60 hover:bg-[color-mix(in_srgb,var(--text)_7%,transparent)] hover:opacity-100"
+                      ? "bg-[#28395a] text-[#dce6ff]"
+                      : "text-[var(--muted)] hover:bg-white/5 hover:text-white"
                   )}
                 >
                   <Icon className="h-4 w-4" />
@@ -434,7 +712,8 @@ export default function StudioPage() {
             })}
           </nav>
 
-          <div className="mt-auto border-t border-[var(--line)] p-4 space-y-2">
+          <div className="mt-auto space-y-2 border-t border-[var(--line)] p-4">
+            {user.email && <p className="truncate px-3 pb-1 text-xs text-[var(--muted)]" title={user.email}>{user.email}</p>}
             <Link href="/" className="flex items-center gap-3 rounded-md px-3 py-2 text-xs font-black opacity-60 hover:opacity-100">
               <Home className="h-4 w-4" /> Go to Website
             </Link>
@@ -446,370 +725,161 @@ export default function StudioPage() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 overflow-y-auto">
-        <header className="sticky top-0 z-50 flex h-16 items-center justify-between border-b border-[var(--line)] bg-[var(--bg)/80] px-6 backdrop-blur-md">
-          <div className="flex items-center gap-4">
-            <button 
-              onClick={() => setIsSidebarOpen(true)}
-              className="p-2 md:hidden"
-            >
-              <Menu className="h-5 w-5" />
+      <main className="min-w-0 flex-1">
+        <header className="sticky top-0 z-50 flex min-h-[68px] flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--bg)] px-4 py-3 sm:px-7">
+          <div className="flex items-center gap-3">
+            <button type="button" aria-label="Open Studio sections" aria-expanded={isSidebarOpen} aria-controls="studio-sections" onClick={() => setIsSidebarOpen(value => !value)} className="rounded-lg border border-[var(--line)] p-2 md:hidden">
+              <Menu className="size-5" aria-hidden="true" />
             </button>
-            <h2 className="text-sm font-black uppercase tracking-widest text-[var(--text)]">
-              {navItems.find(i => i.id === activeSection)?.label}
-            </h2>
+            <p className="flex items-center gap-1.5 text-sm"><span className="muted-text hidden sm:inline">Studio</span><ChevronRight className="hidden size-3.5 text-[var(--muted)] sm:block" aria-hidden="true" /><span className="font-semibold">{section.label}</span></p>
           </div>
-          
-          <div className="flex items-center gap-4">
-            {notice && <span className="hidden text-xs font-bold text-emerald-400 sm:inline">{notice}</span>}
-            <button 
-              disabled={busy}
-              onClick={async () => {
-                if (!validateSettings()) return;
-                try {
-                  setBusy(true); setError(""); setNotice("");
-                  if (activeSection === "sanctuary") {
-                    await saveSetting("for_her_content", forHerContent);
-                  } else {
-                    await saveSetting("nav_links", navLinks);
-                    await saveSetting("social_links", socialLinks);
-                    await saveSetting("skill_marquee", skillMarquee);
-                    await saveSetting("skill_groups", toSkillGroupSetting(skillGroups));
-                    await saveSetting("experiences", experiences);
-                    await saveSetting("contact_info", contactInfo);
-                    await saveSetting("hero_settings", heroSettings);
-                  }
-                  setNotice("Saved successfully.");
-                  setTimeout(() => setNotice(""), 3000);
-                } catch (err) {
-                  setError(err instanceof Error ? err.message : "Unable to save.");
-                } finally { setBusy(false); }
-              }}
-              className="flex items-center gap-2 rounded-md bg-[var(--accent)] px-4 py-2 text-xs font-black text-[#07110f] hover:translate-y-[-1px] transition-transform"
-            >
-              {busy ? <Clock className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />}
-              {busy ? "Saving..." : "Save Changes"}
-            </button>
-          </div>
+
+          {isSettingsSection && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="muted-text text-xs">{savedSettings ? changedSettings.length ? "Unsaved changes" : "Up to date" : "Loading settings"}</span>
+              <button type="button" onClick={saveChanges} disabled={busy || changedSettings.length === 0} aria-keyshortcuts="Control+S Meta+S" className={primaryAction}>
+                {busy ? <Clock className="size-4 animate-spin" aria-hidden="true" /> : <Save className="size-4" aria-hidden="true" />}
+                {busy ? "Saving..." : "Save changes"}
+              </button>
+            </div>
+          )}
         </header>
 
-        <div className="p-6 md:p-10">
-          {error && <div className="mb-6 rounded-lg border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-400">{error}</div>}
-
-          {/* Section: General Settings */}
-          {activeSection === "general" && (
-            <div className="max-w-4xl space-y-10">
-              <section className="space-y-6">
-                 <div>
-                    <h3 className="text-lg font-black text-[var(--text)]">Navigation & Brand</h3>
-                    <p className="text-sm muted-text">Manage the global navigation and hero image.</p>
-                 </div>
-                 
-                 <div className="panel rounded-lg p-5 space-y-4">
-                    <div className="space-y-2">
-                      <label className="text-xs font-black uppercase tracking-tighter opacity-40">Main Navigation</label>
-                      {navLinks.map((n, i) => (
-                        <div key={i} className="flex gap-2">
-                          <input value={n.label} onChange={(e) => setNavLinks((s) => s.map((x, idx) => idx === i ? { ...x, label: e.target.value } : x))} placeholder="Label" className="w-1/3 field text-xs" />
-                          <input value={n.href} onChange={(e) => setNavLinks((s) => s.map((x, idx) => idx === i ? { ...x, href: e.target.value } : x))} placeholder="Href" className="flex-1 field text-xs" />
-                          <button onClick={() => setNavLinks((s) => s.filter((_, idx) => idx !== i))} className="text-red-400 p-2"><Trash2 className="h-4 w-4" /></button>
-                        </div>
-                      ))}
-                      <button onClick={() => setNavLinks((s) => [...s, { label: "New", href: "#" }])} className="text-xs font-black accent-text">+ Add Link</button>
-                    </div>
-                 </div>
-
-                 <div className="panel rounded-lg p-5">
-                    <ImagePicker label="Hero Profile Image" value={heroSettings.imageUrl || ""} onChange={(imageUrl) => setHeroSettings((s) => ({ ...s, imageUrl }))} />
-                 </div>
-              </section>
-
-              <section className="space-y-6">
-                <div>
-                   <h3 className="text-lg font-black text-[var(--text)]">Socials & Contact</h3>
-                   <p className="text-sm muted-text">Public contact info and social media presence.</p>
-                </div>
-                <div className="panel rounded-lg p-5 space-y-4">
-                   <div className="space-y-2">
-                    <label className="text-xs font-black uppercase tracking-tighter opacity-40">Social Presence</label>
-                    {socialLinks.map((s, i) => (
-                      <div key={i} className="flex gap-2">
-                        <input value={s.label} onChange={(e) => setSocialLinks((a) => a.map((x, idx) => idx === i ? { ...x, label: e.target.value } : x))} placeholder="Label" className="w-1/4 field text-xs" />
-                        <input value={s.href} onChange={(e) => setSocialLinks((a) => a.map((x, idx) => idx === i ? { ...x, href: e.target.value } : x))} placeholder="Link" className="flex-1 field text-xs" />
-                        <input value={s.icon || ""} onChange={(e) => setSocialLinks((a) => a.map((x, idx) => idx === i ? { ...x, icon: e.target.value } : x))} placeholder="Icon" className="w-1/5 field text-xs" />
-                        <button onClick={() => setSocialLinks((a) => a.filter((_, idx) => idx !== i))} className="text-red-400 p-2"><Trash2 className="h-4 w-4" /></button>
-                      </div>
-                    ))}
-                    <button onClick={() => setSocialLinks((s) => [...s, { label: "Github", href: "#", icon: "github" }])} className="text-xs font-black accent-text">+ Add Social</button>
-                  </div>
-                </div>
-                <div className="panel rounded-lg p-5 grid gap-4">
-                   <div className="space-y-2">
-                    <label className="text-xs font-black uppercase tracking-tighter opacity-40">Contact Email</label>
-                    <input value={contactInfo.email || ""} onChange={(e) => setContactInfo((s) => ({ ...s, email: e.target.value }))} className="field text-xs" />
-                   </div>
-                   <div className="space-y-2">
-                    <label className="text-xs font-black uppercase tracking-tighter opacity-40">Contact Description</label>
-                    <textarea value={contactInfo.message || ""} onChange={(e) => setContactInfo((s) => ({ ...s, message: e.target.value }))} rows={3} className="field text-xs" />
-                   </div>
-                </div>
-              </section>
+        <div className="mx-auto max-w-6xl px-4 py-6 sm:px-7 md:py-8">
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--line)] pb-5">
+            <div>
+              <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{section.label}</h1>
+              <p className="muted-text mt-1 text-sm">{section.description}</p>
             </div>
+            {isContentSection && (
+              <button type="button" onClick={() => openEditor(activeSection)} className={primaryAction}>
+                <Plus className="size-4" aria-hidden="true" /> {activeSection === "projects" ? "New project" : "New article"}
+              </button>
+            )}
+          </div>
+          {notice && <p role="status" className="mb-4 rounded-lg border border-emerald-300/25 bg-emerald-400/5 p-3 text-sm text-emerald-200">{notice}</p>}
+          {error && !editor && <p role="alert" className="mb-4 rounded-lg border border-red-300/25 bg-red-400/5 p-3 text-sm text-red-200">{error}</p>}
+          {isSettingsSection && formErrors.settings.length > 0 && <p role="alert" className="mb-4 text-sm text-red-200">{formErrors.settings.join(" ")}</p>}
+
+          {activeSection === "overview" && <StudioOverview projects={projects} articles={blogs} loaded={Boolean(savedSettings)} pending={changedSettings.length} onNavigate={navigate} onCreate={openEditor} />}
+
+          {activeSection === "general" && savedSettings && (
+            <GeneralWorkspace
+              navLinks={navLinks}
+              setNavLinks={setNavLinks}
+              socialLinks={socialLinks}
+              setSocialLinks={setSocialLinks}
+              contactInfo={contactInfo}
+              setContactInfo={setContactInfo}
+              busy={busy}
+              portraitEditor={
+                <ImagePicker label="Portrait image" value={heroSettings.imageUrl || ""} onChange={imageUrl => setHeroSettings(current => ({ ...current, imageUrl }))} />
+              }
+            />
           )}
 
-          {/* Section: Resume & Skills */}
-          {activeSection === "resume" && (
-            <div className="max-w-4xl space-y-10">
-              <section className="space-y-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-lg font-black text-[var(--text)]">Professional Skills</h3>
-                    <p className="text-sm muted-text">Manage your technical stack and marquee skills.</p>
-                  </div>
-                </div>
-                
-                <div className="panel rounded-lg p-5">
-                   <label className="text-xs font-black uppercase tracking-tighter opacity-40 mb-3 block">Skill Marquee (Rotating list)</label>
-                   <div className="space-y-2">
-                    {skillMarquee.map((sk, i) => (
-                      <div key={i} className="flex gap-2">
-                        <input value={sk.name} onChange={(e) => setSkillMarquee((a) => a.map((x, idx) => idx === i ? { ...x, name: e.target.value } : x))} placeholder="Name" className="flex-1 field text-xs" />
-                        <button onClick={() => setSkillMarquee((a) => a.filter((_, idx) => idx !== i))} className="text-red-400 p-2"><Trash2 className="h-4 w-4" /></button>
-                      </div>
-                    ))}
-                    <button onClick={() => setSkillMarquee((s) => [...s, { name: "New Skill" }])} className="text-xs font-black accent-text">+ Add Item</button>
-                  </div>
-                </div>
-
-                <div className="space-y-4">
-                  <label className="text-xs font-black uppercase tracking-tighter opacity-40 block">Skill Categories</label>
-                  {skillGroups.map((group, gi) => (
-                    <div key={gi} className="panel rounded-lg p-5 space-y-4">
-                      <div className="flex items-center gap-3">
-                        <input value={group.group} onChange={(e) => setSkillGroups((s) => s.map((g, idx) => idx === gi ? { ...g, group: e.target.value } : g))} className="flex-1 field font-black" />
-                        <button onClick={() => setSkillGroups((s) => s.filter((_, idx) => idx !== gi))} className="text-xs font-black text-red-400">Delete Category</button>
-                      </div>
-                      <div className="grid gap-2 sm:grid-cols-2">
-                        {group.skills.map((sk, si) => (
-                          <div key={si} className="flex gap-2 bg-[var(--bg-soft)] p-2 rounded-md border border-[var(--line)]">
-                            <input value={sk.name} onChange={(e) => setSkillGroups((s) => s.map((g, gi2) => gi2 === gi ? { ...g, skills: g.skills.map((x, idx) => idx === si ? { ...x, name: e.target.value } : x) } : g))} placeholder="Skill" className="flex-1 bg-transparent outline-none text-xs text-[var(--text)]" />
-                            <button onClick={() => setSkillGroups((s) => s.map((g, gi2) => gi2 === gi ? { ...g, skills: g.skills.filter((_, idx) => idx !== si) } : g))} className="text-red-400"><X className="h-3 w-3" /></button>
-                          </div>
-                        ))}
-                        <button onClick={() => setSkillGroups((s) => s.map((g, gi2) => gi2 === gi ? { ...g, skills: [...g.skills, { name: "New Skill" }] } : g))} className="text-[10px] font-black uppercase accent-text border border-dashed border-[var(--accent)]/30 rounded-md p-2">+ Add Skill</button>
-                      </div>
-                    </div>
-                  ))}
-                  <button onClick={() => setSkillGroups((s) => [...s, { group: "New Category", skills: [] }])} className="w-full rounded-md border border-dashed border-[var(--line)] p-4 text-xs font-black opacity-60 hover:opacity-100 transition-opacity">
-                    + Add New Category
-                  </button>
-                </div>
-              </section>
-
-              <section className="space-y-6">
-                <div>
-                  <h3 className="text-lg font-black text-[var(--text)]">Work Experience</h3>
-                  <p className="text-sm muted-text">Detailed career timeline.</p>
-                </div>
-                <div className="space-y-4">
-                   {experiences.map((ex, ei) => (
-                    <div key={ei} className="panel rounded-lg p-5 space-y-4">
-                      <div className="grid gap-2 sm:grid-cols-3">
-                        <input value={ex.title} onChange={(e) => setExperiences((s) => s.map((x, idx) => idx === ei ? { ...x, title: e.target.value } : x))} placeholder="Job Title" className="field text-xs font-bold sm:col-span-1" />
-                        <input value={ex.company} onChange={(e) => setExperiences((s) => s.map((x, idx) => idx === ei ? { ...x, company: e.target.value } : x))} placeholder="Company" className="field text-xs sm:col-span-1" />
-                        <input value={ex.dateRange} onChange={(e) => setExperiences((s) => s.map((x, idx) => idx === ei ? { ...x, dateRange: e.target.value } : x))} placeholder="Dates" className="field text-xs sm:col-span-1" />
-                      </div>
-                      <div className="space-y-2">
-                        {ex.achievements.map((ach, ai) => (
-                          <div key={ai} className="flex gap-2">
-                            <input value={ach} onChange={(e) => setExperiences((s) => s.map((x, idx) => idx === ei ? { ...x, achievements: x.achievements.map((a, j) => j === ai ? e.target.value : a) } : x))} className="flex-1 field text-xs" />
-                            <button onClick={() => setExperiences((s) => s.map((x, idx) => idx === ei ? { ...x, achievements: x.achievements.filter((_, j) => j !== ai) } : x))} className="text-red-400"><Trash2 className="h-4 w-4" /></button>
-                          </div>
-                        ))}
-                        <button onClick={() => setExperiences((s) => s.map((x, idx) => idx === ei ? { ...x, achievements: [...x.achievements, "New achievement"] } : x))} className="text-[10px] font-black uppercase accent-text">+ Add Point</button>
-                      </div>
-                      <button onClick={() => setExperiences((s) => s.filter((_, idx) => idx !== ei))} className="text-xs font-black text-red-400 flex items-center gap-1"><Trash2 className="h-3 w-3" /> Remove Role</button>
-                    </div>
-                  ))}
-                  <button onClick={() => setExperiences((s) => [...s, { title: "New Role", company: "Company", dateRange: "", achievements: [] }])} className="w-full rounded-md border border-dashed border-[var(--line)] p-4 text-xs font-black opacity-60 hover:opacity-100 transition-opacity">
-                    + Add New Role
-                  </button>
-                </div>
-              </section>
-            </div>
+          {activeSection === "resume" && savedSettings && (
+            <ResumeWorkspace
+              featured={skillMarquee}
+              groups={skillGroups}
+              roles={experiences}
+              setFeatured={setSkillMarquee}
+              setGroups={setSkillGroups}
+              setRoles={setExperiences}
+              busy={busy}
+            />
           )}
 
-          {/* Section: Projects */}
           {activeSection === "projects" && (
-            <div className="grid gap-10 lg:grid-cols-[1fr_300px]">
-               <div className="space-y-6">
-                  <div>
-                    <h3 className="text-lg font-black text-[var(--text)]">Add New Project</h3>
-                    <p className="text-sm muted-text">Enter details to add a project to your portfolio.</p>
-                  </div>
-                  <form onSubmit={onAddProject} className="panel rounded-lg p-6 space-y-4">
-                    <input className="field text-sm" placeholder="Project Title" value={projectForm.title} onChange={(e) => setProjectForm((s) => ({ ...s, title: e.target.value }))} />
-                    <textarea className="field text-sm" placeholder="Description" rows={3} value={projectForm.description} onChange={(e) => setProjectForm((s) => ({ ...s, description: e.target.value }))} />
-                    <input className="field text-sm" placeholder="Tech (comma separated)" value={projectForm.tech} onChange={(e) => setProjectForm((s) => ({ ...s, tech: e.target.value }))} />
-                    <input className="field text-sm" placeholder="Direct Link" value={projectForm.link} onChange={(e) => setProjectForm((s) => ({ ...s, link: e.target.value }))} />
-                    <ImagePicker label="Screenshot" value={projectForm.imageUrl} onChange={(imageUrl) => setProjectForm((s) => ({ ...s, imageUrl }))} />
-                    <label className="flex items-center gap-3 text-xs font-black uppercase text-[var(--text)]">
-                      <input type="checkbox" checked={projectForm.featured} onChange={(e) => setProjectForm((s) => ({ ...s, featured: e.target.checked }))} className="h-4 w-4 rounded border-[var(--line)] bg-[var(--bg-soft)] text-[var(--accent)]" />
-                      Featured Project
-                    </label>
-                    <button disabled={busy} className="btn-primary w-full py-3 text-sm font-black disabled:opacity-60">Add to Portfolio</button>
-                  </form>
-               </div>
-               <div className="space-y-6">
-                  <h3 className="text-xs font-black uppercase tracking-widest opacity-40">Existing Projects</h3>
-                  <div className="space-y-2">
-                    {projects.map((item) => (
-                      <div key={item.id} className="group flex items-center justify-between rounded-lg border border-[var(--line)] bg-[var(--bg-soft)] p-3 transition-colors hover:border-[var(--accent)]/30">
-                        <span className="text-xs font-bold text-[var(--text)] truncate mr-2">{item.title}</span>
-                        <button onClick={() => onRemoveProject(item.id)} className="text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"><Trash2 className="h-4 w-4" /></button>
-                      </div>
-                    ))}
-                  </div>
-               </div>
-            </div>
+            <StudioLibrary key="projects" collection="projects" loaded={projectsLoaded} busy={busy} onRemove={onRemoveProject} items={projects.map(project => ({
+              id: project.id,
+              title: project.title,
+              summary: project.description,
+              metadata: project.featured ? "Featured" : "Portfolio",
+              href: /^https?:\/\//i.test(project.link) ? project.link : undefined,
+            }))} />
           )}
 
-          {/* Section: Blogs */}
           {activeSection === "blogs" && (
-            <div className="grid gap-10 lg:grid-cols-[1fr_300px]">
-               <div className="space-y-6">
-                  <div>
-                    <h3 className="text-lg font-black text-[var(--text)]">Draft New Article</h3>
-                    <p className="text-sm muted-text">Write and publish a new blog post.</p>
-                  </div>
-                  <form onSubmit={onAddBlog} className="panel rounded-lg p-6 space-y-4">
-                    <input className="field text-sm font-bold" placeholder="Article Title" value={blogForm.title} onChange={(e) => setBlogForm((s) => ({ ...s, title: e.target.value }))} />
-                    <textarea className="field text-sm" placeholder="Excerpt (Short summary)" rows={2} value={blogForm.excerpt} onChange={(e) => setBlogForm((s) => ({ ...s, excerpt: e.target.value }))} />
-                    <textarea className="field text-sm font-mono" placeholder="Full Markdown Content" rows={12} value={blogForm.content} onChange={(e) => setBlogForm((s) => ({ ...s, content: e.target.value }))} />
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <input type="date" className="field text-xs" value={blogForm.date} onChange={(e) => setBlogForm((s) => ({ ...s, date: e.target.value }))} />
-                      <input className="field text-xs" placeholder="Read time (e.g. 8 min read)" value={blogForm.readTime} onChange={(e) => setBlogForm((s) => ({ ...s, readTime: e.target.value }))} />
-                    </div>
-                    <button disabled={busy} className="btn-primary w-full py-3 text-sm font-black disabled:opacity-60">Publish Article</button>
-                  </form>
-               </div>
-               <div className="space-y-6">
-                  <h3 className="text-xs font-black uppercase tracking-widest opacity-40">Published Logs</h3>
-                  <div className="space-y-2">
-                    {blogs.map((item) => (
-                      <div key={item.id} className="group flex items-center justify-between rounded-lg border border-[var(--line)] bg-[var(--bg-soft)] p-3 transition-colors hover:border-[var(--accent)]/30">
-                        <span className="text-xs font-bold text-[var(--text)] truncate mr-2">{item.title}</span>
-                        <button onClick={() => onRemoveBlog(item.id)} className="text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"><Trash2 className="h-4 w-4" /></button>
-                      </div>
-                    ))}
-                  </div>
-               </div>
-            </div>
+            <StudioLibrary key="blogs" collection="blogs" loaded={blogsLoaded} busy={busy} onRemove={onRemoveBlog} items={blogs.map(blog => ({
+              id: blog.id,
+              title: blog.title,
+              summary: blog.excerpt,
+              metadata: blog.date,
+              href: "/blog/" + encodeURIComponent(blog.slug || slugify(blog.title)),
+            }))} />
           )}
 
-          {/* Section: Private Sanctuary */}
-          {activeSection === "sanctuary" && (
-            <div className="max-w-5xl space-y-8">
-               <div className="flex items-center gap-4 border-b border-pink-500/20 pb-6">
-                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-pink-500/10 text-pink-400 shadow-inner">
-                    <Heart className="h-8 w-8" />
+          {editor === "projects" && (
+            <StudioEditor title="New project" description="Publish a project to your portfolio." busy={busy} onClose={() => setEditor(null)}>
+              <form onSubmit={onAddProject}>
+                <fieldset disabled={busy} className="space-y-4 p-5 sm:p-7">
+                  <label className="block space-y-1.5 text-sm font-medium">Project title
+                    <input className="field text-sm" value={projectForm.title} onChange={event => setProjectForm(form => ({ ...form, title: event.target.value }))} />
+                  </label>
+                  <label className="block space-y-1.5 text-sm font-medium">Description
+                    <textarea className="field text-sm" rows={4} value={projectForm.description} onChange={event => setProjectForm(form => ({ ...form, description: event.target.value }))} />
+                  </label>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="block space-y-1.5 text-sm font-medium">Technologies
+                      <input className="field text-sm" placeholder="Next.js, TypeScript" value={projectForm.tech} onChange={event => setProjectForm(form => ({ ...form, tech: event.target.value }))} />
+                    </label>
+                    <label className="block space-y-1.5 text-sm font-medium">Project URL
+                      <input className="field text-sm" inputMode="url" placeholder="https://..." value={projectForm.link} onChange={event => setProjectForm(form => ({ ...form, link: event.target.value }))} />
+                    </label>
                   </div>
-                  <div>
-                    <h2 className="text-3xl font-black text-[var(--text)]">Sanctuary Editor</h2>
-                    <p className="text-sm muted-text">Curate your private memories and messages.</p>
+                  <ImagePicker label="Screenshot" value={projectForm.imageUrl} onChange={imageUrl => setProjectForm(form => ({ ...form, imageUrl }))} />
+                  <label className="flex items-center gap-2 rounded-lg border border-[var(--line)] px-3 py-3 text-sm">
+                    <input type="checkbox" checked={projectForm.featured} onChange={event => setProjectForm(form => ({ ...form, featured: event.target.checked }))} className="size-4 accent-[#b9ccff]" />
+                    Feature this project
+                  </label>
+                  <DraftPreview title={projectForm.title} description={projectForm.description} details={projectForm.tech.split(",").map(value => value.trim()).filter(Boolean)} />
+                </fieldset>
+                <div className="sticky bottom-0 border-t border-[var(--line)] bg-[var(--panel-strong)] px-5 py-4 sm:px-7">
+                  {Object.values(formErrors.project).length > 0 && <p role="alert" className="mb-3 text-sm text-red-200">{Object.values(formErrors.project).join(" ")}</p>}
+                  {error && <p role="alert" className="mb-3 text-sm text-red-200">{error}</p>}
+                  <div className="flex justify-end gap-2">
+                    <button type="button" disabled={busy} onClick={() => setEditor(null)} className={secondaryAction}>Close</button>
+                    <button type="submit" disabled={busy} className={primaryAction}>{busy ? "Publishing..." : "Publish project"}</button>
                   </div>
-               </div>
+                </div>
+              </form>
+            </StudioEditor>
+          )}
 
-               <div className="grid gap-8">
-                  <div className="panel rounded-xl p-6 space-y-6 bg-gradient-to-br from-pink-500/[0.03] to-transparent">
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <div className="space-y-2">
-                        <label className="text-xs font-black uppercase tracking-widest text-pink-400">Her Name</label>
-                        <input value={forHerContent.herName} onChange={e => setForHerContent(s => ({ ...s, herName: e.target.value }))} className="field text-sm" />
-                      </div>
-                      <div className="space-y-2">
-                        <label className="text-xs font-black uppercase tracking-widest text-pink-400">Hero Tagline</label>
-                        <input value={forHerContent.tagline} onChange={e => setForHerContent(s => ({ ...s, tagline: e.target.value }))} className="field text-sm" />
-                      </div>
-                    </div>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <div className="space-y-2">
-                        <label className="text-xs font-black uppercase tracking-widest text-pink-400">Story Header</label>
-                        <input value={forHerContent.storyHeading} onChange={e => setForHerContent(s => ({ ...s, storyHeading: e.target.value }))} className="field text-sm" />
-                      </div>
-                      <div className="space-y-2">
-                        <label className="text-xs font-black uppercase tracking-widest text-pink-400">Story Narrative</label>
-                        <textarea value={forHerContent.storyBody} onChange={e => setForHerContent(s => ({ ...s, storyBody: e.target.value }))} rows={2} className="field text-sm" />
-                      </div>
-                    </div>
+          {editor === "blogs" && (
+            <StudioEditor title="New article" description="Write, preview, and publish to your blog." busy={busy} onClose={() => setEditor(null)}>
+              <form onSubmit={onAddBlog}>
+                <fieldset disabled={busy} className="space-y-4 p-5 sm:p-7">
+                  <label className="block space-y-1.5 text-sm font-medium">Article title
+                    <input className="field text-sm" value={blogForm.title} onChange={event => setBlogForm(form => ({ ...form, title: event.target.value }))} />
+                  </label>
+                  <label className="block space-y-1.5 text-sm font-medium">Short summary
+                    <textarea className="field text-sm" rows={2} value={blogForm.excerpt} onChange={event => setBlogForm(form => ({ ...form, excerpt: event.target.value }))} />
+                  </label>
+                  <label className="block space-y-1.5 text-sm font-medium">Article body
+                    <textarea className="field text-sm" rows={9} value={blogForm.content} onChange={event => setBlogForm(form => ({ ...form, content: event.target.value }))} />
+                  </label>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="block space-y-1.5 text-sm font-medium">Publication date
+                      <input type="date" className="field text-sm" value={blogForm.date} onChange={event => setBlogForm(form => ({ ...form, date: event.target.value }))} />
+                    </label>
+                    <label className="block space-y-1.5 text-sm font-medium">Read time
+                      <input className="field text-sm" placeholder="5 min read" value={blogForm.readTime} onChange={event => setBlogForm(form => ({ ...form, readTime: event.target.value }))} />
+                    </label>
                   </div>
-
-                  <div className="space-y-6">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-black uppercase tracking-widest opacity-40 flex items-center gap-2"><History className="h-4 w-4" /> Timeline Events</h3>
-                      <button onClick={() => setForHerContent(s => ({ ...s, timeline: [...s.timeline, { date: "New Date", title: "New Memory", desc: "Short description" }] }))} className="text-xs font-black text-pink-400">+ Add Moment</button>
-                    </div>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      {forHerContent.timeline.map((item, i) => (
-                        <div key={i} className="panel rounded-lg p-5 space-y-3 relative">
-                           <div className="flex gap-2">
-                              <input value={item.date} onChange={e => setForHerContent(s => ({ ...s, timeline: s.timeline.map((x, idx) => idx === i ? { ...x, date: e.target.value } : x) }))} className="w-1/3 field text-xs" />
-                              <input value={item.title} onChange={e => setForHerContent(s => ({ ...s, timeline: s.timeline.map((x, idx) => idx === i ? { ...x, title: e.target.value } : x) }))} className="flex-1 field text-xs font-bold" />
-                           </div>
-                           <textarea value={item.desc} onChange={e => setForHerContent(s => ({ ...s, timeline: s.timeline.map((x, idx) => idx === i ? { ...x, desc: e.target.value } : x) }))} rows={2} className="field text-xs opacity-70" />
-                           <button onClick={() => setForHerContent(s => ({ ...s, timeline: s.timeline.filter((_, idx) => idx !== i) }))} className="text-red-400 hover:text-red-300 transition-colors"><Trash2 className="h-4 w-4" /></button>
-                        </div>
-                      ))}
-                    </div>
+                  <DraftPreview title={blogForm.title} description={blogForm.excerpt} details={[blogForm.date, blogForm.readTime].filter(Boolean)} content={blogForm.content} />
+                </fieldset>
+                <div className="sticky bottom-0 border-t border-[var(--line)] bg-[var(--panel-strong)] px-5 py-4 sm:px-7">
+                  {Object.values(formErrors.blog).length > 0 && <p role="alert" className="mb-3 text-sm text-red-200">{Object.values(formErrors.blog).join(" ")}</p>}
+                  {error && <p role="alert" className="mb-3 text-sm text-red-200">{error}</p>}
+                  <div className="flex justify-end gap-2">
+                    <button type="button" disabled={busy} onClick={() => setEditor(null)} className={secondaryAction}>Close</button>
+                    <button type="submit" disabled={busy} className={primaryAction}>{busy ? "Publishing..." : "Publish article"}</button>
                   </div>
-
-                  <div className="space-y-6">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-black uppercase tracking-widest opacity-40 flex items-center gap-2"><Camera className="h-4 w-4" /> Visual Gallery</h3>
-                      <button onClick={() => setForHerContent(s => ({ ...s, moments: [...s.moments, { title: "Title", text: "Story", img: "", caption: "Caption", date: "Date" }] }))} className="text-xs font-black text-pink-400">+ Add Photo</button>
-                    </div>
-                    <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                      {forHerContent.moments.map((item, i) => (
-                        <div key={i} className="panel rounded-lg p-5 space-y-4">
-                           <ImagePicker label={`Frame ${i+1}`} value={item.img} onChange={img => setForHerContent(s => ({ ...s, moments: s.moments.map((x, idx) => idx === i ? { ...x, img } : x) }))} />
-                           <input value={item.caption} onChange={e => setForHerContent(s => ({ ...s, moments: s.moments.map((x, idx) => idx === i ? { ...x, caption: e.target.value } : x) }))} placeholder="Front Caption" className="field text-xs" />
-                           <textarea value={item.text} onChange={e => setForHerContent(s => ({ ...s, moments: s.moments.map((x, idx) => idx === i ? { ...x, text: e.target.value } : x) }))} rows={2} placeholder="Backside Story" className="field text-xs opacity-70" />
-                           <button onClick={() => setForHerContent(s => ({ ...s, moments: s.moments.filter((_, idx) => idx !== i) }))} className="w-full text-xs font-black text-red-400 bg-red-400/10 rounded-md py-2 transition-colors hover:bg-red-400/20">Delete Frame</button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="grid gap-8 sm:grid-cols-2">
-                    <div className="space-y-4">
-                      <h3 className="text-sm font-black uppercase tracking-widest opacity-40 flex items-center gap-2"><FileText className="h-4 w-4" /> Personal Letter</h3>
-                      <div className="panel rounded-lg p-5 space-y-4">
-                        <input value={forHerContent.letterDate} onChange={e => setForHerContent(s => ({ ...s, letterDate: e.target.value }))} className="field text-xs opacity-50" />
-                        <textarea value={forHerContent.letterBody.join("\n\n")} onChange={e => setForHerContent(s => ({ ...s, letterBody: e.target.value.split("\n\n").filter(Boolean) }))} rows={10} className="field text-sm italic" />
-                        <input value={forHerContent.signature} onChange={e => setForHerContent(s => ({ ...s, signature: e.target.value }))} className="field text-sm font-black text-right" />
-                      </div>
-                    </div>
-                    <div className="space-y-4">
-                      <h3 className="text-sm font-black uppercase tracking-widest opacity-40 flex items-center gap-2"><Quote className="h-4 w-4" /> Closing Archive</h3>
-                      <div className="panel rounded-lg p-5 space-y-4">
-                        {forHerContent.quotes.map((q, i) => (
-                          <div key={i} className="flex gap-2">
-                            <textarea value={q} onChange={e => setForHerContent(s => ({ ...s, quotes: s.quotes.map((x, idx) => idx === i ? e.target.value : x) }))} rows={2} className="field text-xs italic" />
-                            <button onClick={() => setForHerContent(s => ({ ...s, quotes: s.quotes.filter((_, idx) => idx !== i) }))} className="text-red-400 p-2"><Trash2 className="h-4 w-4" /></button>
-                          </div>
-                        ))}
-                        <button onClick={() => setForHerContent(s => ({ ...s, quotes: [...s.quotes, "New Quote"] }))} className="text-xs font-black accent-text">+ Add Quote</button>
-                      </div>
-                      <div className="mt-8">
-                         <h3 className="text-sm font-black uppercase tracking-widest opacity-40 mb-4">Atmosphere</h3>
-                         <div className="panel rounded-lg p-5">
-                            <ImagePicker label="Ghost Background Portrait" value={forHerContent.portraitUrl} onChange={portraitUrl => setForHerContent(s => ({ ...s, portraitUrl }))} />
-                         </div>
-                      </div>
-                    </div>
-                  </div>
-               </div>
-            </div>
+                </div>
+              </form>
+            </StudioEditor>
           )}
         </div>
       </main>
